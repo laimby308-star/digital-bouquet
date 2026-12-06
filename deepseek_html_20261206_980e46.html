@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Digital Bouquet | Визитка</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #0a0a0a;
+            color: white;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        canvas {
+            display: block;
+        }
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            z-index: 10;
+            text-shadow: 0 0 10px rgba(255, 50, 100, 0.8);
+        }
+        h1 {
+            font-size: 2rem;
+            margin: 0;
+            letter-spacing: 2px;
+        }
+        p {
+            font-size: 0.9rem;
+            color: #aaa;
+            margin-top: 5px;
+        }
+        #hint {
+            position: absolute;
+            bottom: 30px;
+            width: 100%;
+            text-align: center;
+            font-size: 1rem;
+            color: #ff3366;
+            animation: pulse 2s infinite;
+            z-index: 10;
+            pointer-events: none;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 0.6; }
+            50% { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <h1>FLOWERS.v2</h1>
+        <p>// digital reality</p>
+    </div>
+    <div id="hint">Кликните по букету, чтобы рассыпать его</div>
+
+    <!-- Подключаем Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // 1. Настройка сцены, камеры и рендера
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x0a0a0a, 0.002);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 25; // Отодвигаем камеру
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+
+        // 2. Контроль вращения (как 3D-объект)
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.enableZoom = true;
+        controls.autoRotate = true; // Автоматическое вращение
+        controls.autoRotateSpeed = 1.0;
+
+        // 3. Загрузка текстуры (вашего фото)
+        const textureLoader = new THREE.TextureLoader();
+        // ВАЖНО: Убедитесь, что файл называется bouquet.jpg и лежит рядом
+        textureLoader.load('bouquet.jpg', (texture) => {
+            texture.colorSpace = THREE.SRGBColorSpace;
+            
+            // Создаем геометрию (плоскость)
+            const aspect = texture.image.width / texture.image.height;
+            const planeWidth = 15;
+            const planeHeight = planeWidth / aspect;
+
+            const geometry = new THREE.PlaneGeometry(planeWidth, planeHeight, 128, 128); // Высокое разрешение для частиц
+
+            // Материал для фото
+            const material = new THREE.MeshBasicMaterial({ 
+                map: texture, 
+                side: THREE.DoubleSide 
+            });
+
+            const bouquetMesh = new THREE.Mesh(geometry, material);
+            scene.add(bouquetMesh);
+
+            // 4. Логика рассыпания на частицы
+            const positionAttribute = geometry.attributes.position;
+            const originalPositions = positionAttribute.array.slice();
+            const particleCount = positionAttribute.count;
+            
+            // Создаем случайные векторы для разлета
+            const velocities = [];
+            for (let i = 0; i < particleCount; i++) {
+                velocities.push(new THREE.Vector3(
+                    (Math.random() - 0.5) * 20,
+                    (Math.random() - 0.5) * 20,
+                    (Math.random() - 0.5) * 20
+                ));
+            }
+
+            let isExploded = false;
+            let explodeProgress = 0;
+
+            // Обработчик клика
+            window.addEventListener('click', () => {
+                isExploded = !isExploded; // Переключаем состояние
+            });
+
+            // Анимация
+            const clock = new THREE.Clock();
+
+            function animate() {
+                requestAnimationFrame(animate);
+                
+                const delta = clock.getDelta();
+                
+                // Плавное изменение прогресса рассыпания
+                if (isExploded && explodeProgress < 1) {
+                    explodeProgress += delta * 1.5; // Скорость рассыпания
+                } else if (!isExploded && explodeProgress > 0) {
+                    explodeProgress -= delta * 1.5; // Скорость сбора
+                }
+
+                // Применяем смещение к вершинам
+                const positions = geometry.attributes.position.array;
+                
+                for (let i = 0; i < particleCount; i++) {
+                    const i3 = i * 3;
+                    const origX = originalPositions[i3];
+                    const origY = originalPositions[i3 + 1];
+                    const origZ = originalPositions[i3 + 2];
+
+                    const vel = velocities[i];
+
+                    // Интерполяция между оригинальной позицией и разлетевшейся
+                    positions[i3] = origX + vel.x * explodeProgress * 2;
+                    positions[i3 + 1] = origY + vel.y * explodeProgress * 2;
+                    positions[i3 + 2] = origZ + vel.z * explodeProgress * 2;
+                }
+                
+                geometry.attributes.position.needsUpdate = true;
+
+                // Немного вращаем сам букет для эффекта объема
+                if (!isExploded) {
+                    bouquetMesh.rotation.y = Math.sin(Date.now() * 0.0005) * 0.2;
+                    bouquetMesh.rotation.x = Math.cos(Date.now() * 0.0005) * 0.1;
+                }
+
+                controls.update();
+                renderer.render(scene, camera);
+            }
+
+            animate();
+        }, undefined, (err) => {
+            console.error('Ошибка загрузки картинки:', err);
+            alert('Не забудьте положить картинку bouquet.jpg в папку с index.html!');
+        });
+
+        // Обработка ресайза окна
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
